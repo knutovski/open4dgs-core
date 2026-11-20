@@ -89,6 +89,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import sys as _sys_dc, pathlib as _pl_dc  # macOS port: shared device helper
+_sys_dc.path.insert(0, str(_pl_dc.Path(__file__).resolve().parents[1]))
+from device_compat import resolve_device, empty_cache  # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -692,7 +695,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--roma-num-matches", type=int, default=10000)
     p.add_argument("--roma-min-certainty", type=float, default=0.14)
     p.add_argument("--flow-min-certainty", type=float, default=0.05)
-    p.add_argument("--device", type=str, default="cuda")
+    p.add_argument("--device", type=str, default="auto")
 
     # fit
     p.add_argument("--min-vperp-px", type=float, default=1.0,
@@ -706,7 +709,9 @@ def parse_args() -> argparse.Namespace:
                    help="Print every camera's fitted readout coefficient.")
     p.add_argument("--bootstrap", type=int, default=200,
                    help="Bootstrap resamples over camera pairs for a rho CI. 0 disables.")
-    return p.parse_args()
+    args = p.parse_args()
+    args.device = resolve_device(args.device)  # macOS port
+    return args
 
 
 def main() -> None:

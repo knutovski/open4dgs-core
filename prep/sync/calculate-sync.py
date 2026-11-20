@@ -387,7 +387,7 @@ def main() -> None:
     ap.add_argument("--frame-step", type=int, default=8)
     ap.add_argument("--out-dir", type=Path, default=Path("sync_run"))
     ap.add_argument("--output-sync", type=Path, default=Path("sync.json"))
-    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--device", default="auto")  # macOS port: resolved by the visual solver
     ap.add_argument("--half", action="store_true")
 
     # Motion scan and coverage selection.

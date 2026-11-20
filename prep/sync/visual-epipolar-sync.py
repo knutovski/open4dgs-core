@@ -49,6 +49,9 @@ if __name__ == "__main__":
 import cv2
 import numpy as np
 import torch
+import sys as _sys_dc, pathlib as _pl_dc  # macOS port: shared device helper
+_sys_dc.path.insert(0, str(_pl_dc.Path(__file__).resolve().parents[1]))
+from device_compat import resolve_device, empty_cache  # noqa: E402
 from PIL import Image
 from tqdm import tqdm
 
@@ -1065,7 +1068,7 @@ def main() -> None:
     ap.add_argument("--frame-start", type=int, default=None)
     ap.add_argument("--frame-end", type=int, default=None)
     ap.add_argument("--frame-step", type=int, default=10)
-    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--device", default="auto")
     ap.add_argument("--roma-backend", choices=("v1", "v2"), default="v2",
                     help="RoMa implementation: v1 uses romatch; v2 uses romav2/DINOv3.")
     ap.add_argument("--roma-model", choices=("outdoor", "indoor", "tiny-outdoor"), default="outdoor",
@@ -1133,6 +1136,7 @@ def main() -> None:
             if i + 1 < len(argv):
                 argv[i:i + 2] = [f"{option}={argv[i + 1]}"]
     args = ap.parse_args(argv)
+    args.device = resolve_device(args.device)  # macOS port
 
     cameras, scene_meta = load_reference_export(args.reference_json)
     frames = parse_frames(args)
@@ -1247,8 +1251,7 @@ def main() -> None:
                 obs_rows.append(r)
                 checkpoint_by_key[(int(frame), int(pair[0]), int(pair[1]))] = r
                 write_observations_atomic(cache_path, list(checkpoint_by_key.values()))
-        if args.device.startswith("cuda") and torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        empty_cache()
         gc.collect()
 
     if missing:

@@ -83,6 +83,9 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 import torch
+import sys as _sys_dc, pathlib as _pl_dc  # macOS port: shared device helper
+_sys_dc.path.insert(0, str(_pl_dc.Path(__file__).resolve().parents[1]))
+from device_compat import resolve_device, empty_cache  # noqa: E402
 from PIL import Image
 from rigid_motion import (
     TRACK_BWD,
@@ -3479,7 +3482,7 @@ def reconstruct_frame_cloud(
             finally:
                 dense = None
                 if device is None or str(device).startswith('cuda'):
-                    torch.cuda.empty_cache()
+                    empty_cache()
 
         # Dense tensors are intentionally never returned: doing so recreates
         # an O(number_of_cameras) GPU allocation. The temporal tracker builds
@@ -4149,7 +4152,7 @@ def track_points_to_next_keyframe(
         finally:
             dense = None
             if device.startswith('cuda'):
-                torch.cuda.empty_cache()
+                empty_cache()
 
         for row_idx, ((p_idx, uv_a), uv_b, c) in enumerate(zip(queries, uvs_b, certs)):
             if (
@@ -4512,7 +4515,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument('--solve-offsets-out', type=str, default=None,
                help='If set, solve per-camera sub-frame offsets from tracked '
                     'trajectories and write them (seconds, mean-zero) to this JSON.')
-    p.add_argument('--device', type=str, default='cuda')
+    p.add_argument('--device', type=str, default='auto')
 
     # TriGSVanilla compatibility
     p.add_argument('--trigs-logical-frame-start', type=int, default=0)
@@ -6750,6 +6753,7 @@ def _append_assembled_frame(
 
 def main() -> None:
     args = parse_args()
+    args.device = resolve_device(args.device)  # macOS port: auto -> cuda/mps/cpu
 
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -7890,7 +7894,7 @@ def main() -> None:
 
         gc.collect()
         if args.device.startswith('cuda'):
-            torch.cuda.empty_cache()
+            empty_cache()
 
         _log_mem(args.log_memory, f'after free keyframe {frame_idx}')
 

@@ -74,6 +74,9 @@ import argparse
 import subprocess
 import numpy as np
 import torch
+import sys as _sys_dc, pathlib as _pl_dc  # macOS port: shared device helper
+_sys_dc.path.insert(0, str(_pl_dc.Path(__file__).resolve().parents[1]))
+from device_compat import resolve_device, empty_cache  # noqa: E402
 import cv2
 from pathlib import Path
 from tqdm import tqdm
@@ -655,7 +658,7 @@ def process_camera_sam2(
         saved += 1
 
     del mask_generator, sam2_model
-    torch.cuda.empty_cache()
+    empty_cache()
 
     return saved
 
@@ -756,7 +759,7 @@ def main():
     parser.add_argument("--sam2-checkpoint", default=None)
     parser.add_argument("--sam2-config", default="configs/sam2.1/sam2.1_hiera_l.yaml")
     parser.add_argument("--cameras", default=None)
-    parser.add_argument("--device", default="cuda")
+    parser.add_argument("--device", default="auto")
     isolation = parser.add_mutually_exclusive_group()
     isolation.add_argument(
         "--isolate-cameras", dest="isolate_cameras", action="store_true",
@@ -778,6 +781,7 @@ def main():
                         help=argparse.SUPPRESS)
 
     args = parser.parse_args()
+    args.device = resolve_device(args.device)  # macOS port
     if args.close_radius < 0:
         parser.error("--close-radius must be zero or greater")
     if args.camera_retries < 0:
@@ -950,7 +954,7 @@ def main():
             total_masks += n
 
         del model
-        torch.cuda.empty_cache()
+        empty_cache()
 
     elif method == "sam2":
         checkpoint = args.sam2_checkpoint
@@ -979,7 +983,7 @@ def main():
                 checkpoint, args.sam2_config, args.device, args.gate_dir
             )
             total_masks += n
-            torch.cuda.empty_cache()
+            empty_cache()
 
     print(f"\n{'='*70}")
     print(f"SUMMARY")

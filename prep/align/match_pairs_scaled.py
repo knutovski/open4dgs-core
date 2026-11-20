@@ -62,6 +62,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from referee_third_view import load_reference  # noqa: E402
+import sys as _sys_dc, pathlib as _pl_dc  # macOS port: shared device helper
+_sys_dc.path.insert(0, str(_pl_dc.Path(__file__).resolve().parents[1]))
+from device_compat import resolve_device, empty_cache  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -110,9 +113,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--min-pair-inliers", type=int, default=100)
     p.add_argument("--min-pair-fit-ratio", type=float, default=0.30)
     p.add_argument("--max-pairs", type=int, default=0)
-    p.add_argument("--device", default="cuda")
+    p.add_argument("--device", default="auto")
     p.add_argument("--overwrite", action="store_true")
-    return p.parse_args()
+    args = p.parse_args()
+    args.device = resolve_device(args.device)  # macOS port
+    return args
 
 
 def load_prep_module():

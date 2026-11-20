@@ -75,6 +75,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+import sys as _sys_dc, pathlib as _pl_dc  # macOS port: shared device helper
+_sys_dc.path.insert(0, str(_pl_dc.Path(__file__).resolve().parents[1]))
+from device_compat import resolve_device, empty_cache  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -789,9 +792,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--roma-num-matches", type=int, default=8000)
     p.add_argument("--roma-min-certainty", type=float, default=0.20)
     p.add_argument("--flow-min-certainty", type=float, default=0.05)
-    p.add_argument("--device", type=str, default="cuda")
+    p.add_argument("--device", type=str, default="auto")
     p.add_argument("--seed", type=int, default=42)
-    return p.parse_args()
+    args = p.parse_args()
+    args.device = resolve_device(args.device)  # macOS port
+    return args
 
 
 def main() -> None:
