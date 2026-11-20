@@ -44,6 +44,32 @@ import numpy as np
 import pycolmap
 
 
+_COLMAP_OPTIONS: Dict[str, set] = {}
+
+
+def colmap_options(subcommand: str) -> set:
+    """CLI flags of the installed COLMAP (3.x and 4.x renamed some), cached per subcommand."""
+    if subcommand not in _COLMAP_OPTIONS:
+        import re
+        out = subprocess.run(["colmap", subcommand, "-h"], capture_output=True, text=True)
+        _COLMAP_OPTIONS[subcommand] = set(re.findall(r"--[A-Za-z0-9_.-]+", out.stdout + out.stderr))
+    return _COLMAP_OPTIONS[subcommand]
+
+
+def opt(subcommand: str, *candidates: str) -> str:
+    """First candidate flag the installed COLMAP accepts (COLMAP 4: Feature*, 3.x: Sift*)."""
+    supported = colmap_options(subcommand)
+    for name in candidates:
+        if name in supported:
+            return name
+    return candidates[-1]  # unknown help output: keep the legacy name
+
+
+def colmap_has_cuda() -> bool:
+    out = subprocess.run(["colmap", "help"], capture_output=True, text=True)
+    return "without GPU" not in (out.stdout + out.stderr)
+
+
 def run(cmd):
     print("\n[RUN]", " ".join(map(str, cmd)))
     subprocess.run(cmd, check=True)
@@ -476,13 +502,18 @@ def main():
     if db_path.exists():
         db_path.unlink()
 
+    if int(args.use_gpu) and not colmap_has_cuda():
+        # macOS port: Homebrew COLMAP has no CUDA; GPU SIFT would fail.
+        print("[WARN] COLMAP was built without GPU support; using CPU SIFT (--use-gpu 0).")
+        args.use_gpu = 0
+
     run([
         "colmap", "feature_extractor",
         "--database_path", str(db_path),
         "--image_path", str(ref_images_dir),
         "--ImageReader.camera_model", args.camera_model,
         "--ImageReader.single_camera_per_folder", str(args.single_camera_per_folder),
-        "--SiftExtraction.use_gpu", str(args.use_gpu),
+        opt("feature_extractor", "--FeatureExtraction.use_gpu", "--SiftExtraction.use_gpu"), str(args.use_gpu),
         "--SiftExtraction.max_num_features", "12000",
         "--SiftExtraction.estimate_affine_shape", "1",
         "--SiftExtraction.domain_size_pooling", "1",
@@ -492,8 +523,8 @@ def main():
         run([
             "colmap", "exhaustive_matcher",
             "--database_path", str(db_path),
-            "--SiftMatching.use_gpu", str(args.use_gpu),
-            "--SiftMatching.guided_matching", "1",
+            opt("exhaustive_matcher", "--FeatureMatching.use_gpu", "--SiftMatching.use_gpu"), str(args.use_gpu),
+            opt("exhaustive_matcher", "--FeatureMatching.guided_matching", "--SiftMatching.guided_matching"), "1",
             "--SiftMatching.max_ratio", "0.75",
             "--SiftMatching.max_distance", "0.6",
             "--SiftMatching.cross_check", "1",
@@ -502,8 +533,8 @@ def main():
         run([
             "colmap", "sequential_matcher",
             "--database_path", str(db_path),
-            "--SiftMatching.use_gpu", str(args.use_gpu),
-            "--SiftMatching.guided_matching", "1",
+            opt("sequential_matcher", "--FeatureMatching.use_gpu", "--SiftMatching.use_gpu"), str(args.use_gpu),
+            opt("sequential_matcher", "--FeatureMatching.guided_matching", "--SiftMatching.guided_matching"), "1",
         ])
 
     run([
