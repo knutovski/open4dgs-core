@@ -413,6 +413,17 @@ def main():
     )
 
     parser.add_argument(
+        "--single-camera",
+        action="store_true",
+        help=(
+            "Share one set of intrinsics across all cameras (COLMAP "
+            "ImageReader.single_camera). Use for identical camera models with "
+            "identical settings: with one reference image per camera, separate "
+            "per-camera intrinsics are poorly constrained."
+        ),
+    )
+
+    parser.add_argument(
         "--force-colmap-name-frame",
         type=int,
         default=-1,
@@ -512,7 +523,8 @@ def main():
         "--database_path", str(db_path),
         "--image_path", str(ref_images_dir),
         "--ImageReader.camera_model", args.camera_model,
-        "--ImageReader.single_camera_per_folder", str(args.single_camera_per_folder),
+        "--ImageReader.single_camera_per_folder", str(0 if args.single_camera else args.single_camera_per_folder),
+        "--ImageReader.single_camera", str(1 if args.single_camera else 0),
         opt("feature_extractor", "--FeatureExtraction.use_gpu", "--SiftExtraction.use_gpu"), str(args.use_gpu),
         "--SiftExtraction.max_num_features", "12000",
         "--SiftExtraction.estimate_affine_shape", "1",
