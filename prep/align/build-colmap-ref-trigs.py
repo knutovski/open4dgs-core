@@ -412,6 +412,13 @@ def main():
         ),
     )
 
+    parser.add_argument("--max-num-features", type=int, default=12000,
+                        help="SIFT features per image (upstream default 12000).")
+    parser.add_argument("--sift-peak-threshold", type=float, default=0.0066667,
+                        help="SIFT peak threshold (COLMAP default 0.00667); lower = more features in weak texture.")
+    parser.add_argument("--sift-first-octave", type=int, default=-1,
+                        help="SIFT first octave (COLMAP default -1 = upsampled).")
+
     parser.add_argument(
         "--single-camera",
         action="store_true",
@@ -526,7 +533,9 @@ def main():
         "--ImageReader.single_camera_per_folder", str(0 if args.single_camera else args.single_camera_per_folder),
         "--ImageReader.single_camera", str(1 if args.single_camera else 0),
         opt("feature_extractor", "--FeatureExtraction.use_gpu", "--SiftExtraction.use_gpu"), str(args.use_gpu),
-        "--SiftExtraction.max_num_features", "12000",
+        "--SiftExtraction.max_num_features", str(args.max_num_features),
+        "--SiftExtraction.peak_threshold", str(args.sift_peak_threshold),
+        "--SiftExtraction.first_octave", str(args.sift_first_octave),
         "--SiftExtraction.estimate_affine_shape", "1",
         "--SiftExtraction.domain_size_pooling", "1",
     ])
