@@ -1,3 +1,13 @@
+> [!NOTE]
+> **Unofficial macOS (Apple Silicon) port.** This is a modified fork of
+> [ASU-NEM-Labs/open4dgs-core](https://github.com/ASU-NEM-Labs/open4dgs-core), changed from November 2026
+> (branch `macos-port`, based on upstream commit `3cac7ba`): prep scripts select CUDA, Apple MPS or CPU
+> automatically (`prep/device_compat.py`), and `prep/align/build-colmap-ref-trigs.py` supports COLMAP 4,
+> CPU-only COLMAP builds and shared intrinsics (`--single-camera`). It is not affiliated with or endorsed by the
+> original authors. Installation and results on macOS are documented in
+> [MACOS.md of the trainer fork](https://github.com/knutovski/open4dgs-trigs/blob/macos-port/MACOS.md).
+> The original README follows unchanged.
+
 # Open4DGS-Core
 
 Open4DGS-Core prepares synchronized multi-camera video, initializes dynamic Gaussian scenes, and exports TRiGS reconstructions. Training is provided by [Open4DGS-Trigs](https://github.com/ASU-NEM-Labs/open4dgs-trigs), the companion AGPL-3.0 repository.
