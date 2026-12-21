@@ -259,19 +259,37 @@ def load_gray(path: Path) -> np.ndarray:
     return cv2.cvtColor(load_rgb(path), cv2.COLOR_RGB2GRAY)
 
 
+def drop_colocated_pairs(centers: np.ndarray, pairs):
+    """Remove pairs without a baseline (perspective views cut from one 360 camera).
+
+    They cannot constrain depth or timing. The threshold is relative to the
+    median camera distance, so ordinary rigs keep all of their pairs.
+    """
+    d = np.linalg.norm(centers[:, None, :] - centers[None, :, :], axis=-1)
+    off = d[np.triu_indices(len(centers), 1)]
+    if not np.any(off > 0):
+        return list(pairs)
+    limit = 1e-3 * float(np.median(off[off > 0]))
+    return [(i, j) for i, j in pairs if d[i, j] > limit]
+
+
 def choose_camera_pairs(cameras: Sequence[Camera], neighbors_per_camera: int, wide_baseline_per_camera: int) -> List[Tuple[int, int]]:
     n = len(cameras)
     if n < 2:
         return []
-    if neighbors_per_camera <= 0 or neighbors_per_camera >= n - 1:
-        return [(i, j) for i in range(n) for j in range(i + 1, n)]
     centers = np.stack([c.center_world for c in cameras], axis=0)
-    d = np.linalg.norm(centers[:, None, :] - centers[None, :, :], axis=-1)
-    np.fill_diagonal(d, np.inf)
+    all_pairs = drop_colocated_pairs(centers, [(i, j) for i in range(n) for j in range(i + 1, n)])
+    if neighbors_per_camera <= 0 or neighbors_per_camera >= n - 1:
+        return all_pairs
+    d = np.full((n, n), np.inf)
+    for i, j in all_pairs:
+        d[i, j] = d[j, i] = np.linalg.norm(centers[i] - centers[j])
     pairs = set()
     for i in range(n):
         order = np.argsort(d[i])
         for j in order[:min(neighbors_per_camera, n - 1)]:
+            if not np.isfinite(d[i, j]):
+                break
             pairs.add(tuple(sorted((i, int(j)))))
         if wide_baseline_per_camera > 0:
             finite = np.where(np.isfinite(d[i]))[0]

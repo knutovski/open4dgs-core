@@ -995,6 +995,20 @@ def load_frame_images(
 # ---------------------------------------------------------------------------
 
 
+def drop_colocated_pairs(centers: np.ndarray, pairs):
+    """Remove pairs without a baseline (perspective views cut from one 360 camera).
+
+    They cannot constrain depth or timing. The threshold is relative to the
+    median camera distance, so ordinary rigs keep all of their pairs.
+    """
+    d = np.linalg.norm(centers[:, None, :] - centers[None, :, :], axis=-1)
+    off = d[np.triu_indices(len(centers), 1)]
+    if not np.any(off > 0):
+        return list(pairs)
+    limit = 1e-3 * float(np.median(off[off > 0]))
+    return [(i, j) for i, j in pairs if d[i, j] > limit]
+
+
 def choose_camera_pairs(
     cameras: Sequence[Camera],
     neighbors_per_camera: int,
@@ -1009,19 +1023,25 @@ def choose_camera_pairs(
     if n < 2:
         return []
 
-    if neighbors_per_camera <= 0 or neighbors_per_camera >= (n - 1):
-        return [(i, j) for i in range(n) for j in range(i + 1, n)]
-
     # center_world is now a cached_property — free after first access.
     centers = np.stack([cam.center_world for cam in cameras], axis=0)
-    dists = np.linalg.norm(centers[:, None, :] - centers[None, :, :], axis=-1)
-    np.fill_diagonal(dists, np.inf)
+    all_pairs = drop_colocated_pairs(
+        centers, [(i, j) for i in range(n) for j in range(i + 1, n)]
+    )
+    if neighbors_per_camera <= 0 or neighbors_per_camera >= (n - 1):
+        return all_pairs
+
+    dists = np.full((n, n), np.inf)
+    for i, j in all_pairs:
+        dists[i, j] = dists[j, i] = np.linalg.norm(centers[i] - centers[j])
 
     pairs = set()
     k_near = min(neighbors_per_camera, n - 1)
     for i in range(n):
         order = np.argsort(dists[i])
         for j in order[:k_near]:
+            if not np.isfinite(dists[i, j]):
+                break
             a, b = sorted((i, int(j)))
             pairs.add((a, b))
 
