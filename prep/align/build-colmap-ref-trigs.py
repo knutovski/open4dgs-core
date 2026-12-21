@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import shutil
 import argparse
+import sqlite3
 import subprocess
 from pathlib import Path
 from typing import Dict, Tuple, Any
@@ -181,6 +182,65 @@ def copy_reference_images_trigs_layout(
         rel_names[cam] = f"{cam}/{dst_name}"
 
     return rel_names
+
+
+def load_camera_groups(path: Path, folders) -> list:
+    """Read and check a camera-group file.
+
+    Format: {"groups": [{"name", "folders": [...], "model",
+    "shared": bool, "params": [...] | null, "constant": bool}]}.
+    ``shared`` uses one set of intrinsics for the group, ``params`` are initial
+    COLMAP parameters, ``constant`` keeps them fixed in bundle adjustment.
+    """
+    groups = json.loads(Path(path).read_text())["groups"]
+    seen: Dict[str, str] = {}
+    for group in groups:
+        for folder in group["folders"]:
+            if folder in seen:
+                raise ValueError(f"Camera {folder} is in groups {seen[folder]} and {group['name']}")
+            seen[folder] = group["name"]
+        if group.get("constant") and not group.get("params"):
+            raise ValueError(f"Group {group['name']}: constant intrinsics need params")
+    missing, unknown = sorted(set(folders) - set(seen)), sorted(set(seen) - set(folders))
+    if missing or unknown:
+        raise ValueError(f"Camera groups do not match images/: missing {missing}, unknown {unknown}")
+    return groups
+
+
+def feature_extraction_runs(args, rel_names: Dict[str, str], work_dir: Path, groups) -> list:
+    """Per-run ImageReader flags: one run, or one per camera group."""
+    if not groups:
+        return [[
+            "--ImageReader.camera_model", args.camera_model,
+            "--ImageReader.single_camera_per_folder", str(0 if args.single_camera else args.single_camera_per_folder),
+            "--ImageReader.single_camera", str(1 if args.single_camera else 0),
+        ]]
+    runs = []
+    for index, group in enumerate(groups):
+        list_path = work_dir / f"images_group{index}.txt"
+        list_path.write_text("".join(f"{rel_names[f]}\n" for f in group["folders"]))
+        shared = bool(group.get("shared"))
+        flags = [
+            "--image_list_path", str(list_path),
+            "--ImageReader.camera_model", group["model"],
+            "--ImageReader.single_camera_per_folder", "0" if shared else "1",
+            "--ImageReader.single_camera", "1" if shared else "0",
+        ]
+        if group.get("params"):
+            flags += ["--ImageReader.camera_params", ",".join(repr(float(v)) for v in group["params"])]
+        runs.append(flags)
+    return runs
+
+
+def constant_camera_ids(db_path: Path, rel_names: Dict[str, str], groups) -> list:
+    """Database camera ids of all groups marked ``constant``."""
+    names = [rel_names[f] for g in groups or [] if g.get("constant") for f in g["folders"]]
+    con = sqlite3.connect(str(db_path))
+    try:
+        ids = {con.execute("SELECT camera_id FROM images WHERE name = ?", (n,)).fetchone()[0] for n in names}
+    finally:
+        con.close()
+    return sorted(ids)
 
 
 def _get_image_pose_world_to_cam(image) -> Tuple[np.ndarray, np.ndarray]:
@@ -431,6 +491,21 @@ def main():
     )
 
     parser.add_argument(
+        "--camera-groups", type=str, default=None,
+        help=(
+            "JSON file with one camera model per group of folders (mixed lens "
+            "types). Replaces --camera-model/--single-camera."
+        ),
+    )
+    parser.add_argument(
+        "--rig-config", type=str, default=None,
+        help=(
+            "COLMAP rig_configurator JSON with known relative poses, e.g. "
+            "perspective views cut from a 360 camera. Kept fixed in the mapper."
+        ),
+    )
+
+    parser.add_argument(
         "--force-colmap-name-frame",
         type=int,
         default=-1,
@@ -525,20 +600,41 @@ def main():
         print("[WARN] COLMAP was built without GPU support; using CPU SIFT (--use-gpu 0).")
         args.use_gpu = 0
 
-    run([
-        "colmap", "feature_extractor",
-        "--database_path", str(db_path),
-        "--image_path", str(ref_images_dir),
-        "--ImageReader.camera_model", args.camera_model,
-        "--ImageReader.single_camera_per_folder", str(0 if args.single_camera else args.single_camera_per_folder),
-        "--ImageReader.single_camera", str(1 if args.single_camera else 0),
-        opt("feature_extractor", "--FeatureExtraction.use_gpu", "--SiftExtraction.use_gpu"), str(args.use_gpu),
-        "--SiftExtraction.max_num_features", str(args.max_num_features),
-        "--SiftExtraction.peak_threshold", str(args.sift_peak_threshold),
-        "--SiftExtraction.first_octave", str(args.sift_first_octave),
-        "--SiftExtraction.estimate_affine_shape", "1",
-        "--SiftExtraction.domain_size_pooling", "1",
-    ])
+    groups = load_camera_groups(args.camera_groups, rel_names) if args.camera_groups else None
+    for reader_flags in feature_extraction_runs(args, rel_names, work_dir, groups):
+        run([
+            "colmap", "feature_extractor",
+            "--database_path", str(db_path),
+            "--image_path", str(ref_images_dir),
+            *reader_flags,
+            opt("feature_extractor", "--FeatureExtraction.use_gpu", "--SiftExtraction.use_gpu"), str(args.use_gpu),
+            "--SiftExtraction.max_num_features", str(args.max_num_features),
+            "--SiftExtraction.peak_threshold", str(args.sift_peak_threshold),
+            "--SiftExtraction.first_octave", str(args.sift_first_octave),
+            "--SiftExtraction.estimate_affine_shape", "1",
+            "--SiftExtraction.domain_size_pooling", "1",
+        ])
+
+    match_flags, mapper_flags = [], []
+    if args.rig_config:
+        run([
+            "colmap", "rig_configurator",
+            "--database_path", str(db_path),
+            "--rig_config_path", str(Path(args.rig_config).expanduser().resolve()),
+        ])
+        mapper_flags += ["--Mapper.ba_refine_sensor_from_rig", "0"]
+        # Views of one 360 camera share a centre: no baseline to match for.
+        skip = "--FeatureMatching.skip_image_pairs_in_same_frame"
+        if skip in colmap_options(f"{args.matcher}_matcher"):
+            match_flags += [skip, "1"]
+    constant_ids = constant_camera_ids(db_path, rel_names, groups)
+    if constant_ids:
+        flag = "--Mapper.constant_camera_list_path"
+        if flag not in colmap_options("mapper"):
+            raise RuntimeError(f"This COLMAP has no {flag}; cannot keep camera groups constant")
+        constant_path = work_dir / "constant_cameras.txt"
+        constant_path.write_text("".join(f"{i}\n" for i in constant_ids))
+        mapper_flags += [flag, str(constant_path)]
 
     if args.matcher == "exhaustive":
         run([
@@ -549,6 +645,7 @@ def main():
             "--SiftMatching.max_ratio", "0.75",
             "--SiftMatching.max_distance", "0.6",
             "--SiftMatching.cross_check", "1",
+            *match_flags,
         ])
     else:
         run([
@@ -556,6 +653,7 @@ def main():
             "--database_path", str(db_path),
             opt("sequential_matcher", "--FeatureMatching.use_gpu", "--SiftMatching.use_gpu"), str(args.use_gpu),
             opt("sequential_matcher", "--FeatureMatching.guided_matching", "--SiftMatching.guided_matching"), "1",
+            *match_flags,
         ])
 
     run([
@@ -569,6 +667,7 @@ def main():
         "--Mapper.tri_ignore_two_view_tracks", "0",
         "--Mapper.filter_max_reproj_error", "2.0",
         "--Mapper.filter_min_tri_angle", "2.5",
+        *mapper_flags,
     ])
 
     model_path, rec = select_largest_sparse_model(sparse_dir)
