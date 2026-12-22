@@ -1009,6 +1009,18 @@ def drop_colocated_pairs(centers: np.ndarray, pairs):
     return [(i, j) for i, j in pairs if d[i, j] > limit]
 
 
+def parse_camera_pairs(spec: str, cameras: Sequence[Camera]) -> List[Tuple[int, int]]:
+    """Explicit pairs by camera folder, e.g. ``cam01_a-cam03,cam03-cam04``."""
+    index = {cam.folder: i for i, cam in enumerate(cameras)}
+    pairs = set()
+    for token in filter(None, (t.strip() for t in spec.split(','))):
+        a, sep, b = token.partition('-')
+        if not sep or a not in index or b not in index or a == b:
+            raise ValueError(f'--camera-pairs: cannot resolve {token!r}')
+        pairs.add(tuple(sorted((index[a], index[b]))))
+    return sorted(pairs)
+
+
 def choose_camera_pairs(
     cameras: Sequence[Camera],
     neighbors_per_camera: int,
@@ -4548,6 +4560,9 @@ def parse_args() -> argparse.Namespace:
 
     # Cross-camera pair selection
     p.add_argument('--camera-neighbors', type=int, default=4)
+    p.add_argument('--camera-pairs', type=str, default=None,
+                   help='Explicit pairs by folder (camA-camB,...) instead of nearest neighbours; for rigs '
+                        'where nearby cameras look in different directions.')
     p.add_argument('--wide-baseline-per-camera', type=int, default=1)
 
     # RoMa matching
@@ -6936,7 +6951,10 @@ def main() -> None:
         if args.detail_sphere_center is not None
         else None
     )
-    pair_list = choose_camera_pairs(cameras, args.camera_neighbors, args.wide_baseline_per_camera)
+    if args.camera_pairs:
+        pair_list = parse_camera_pairs(args.camera_pairs, cameras)
+    else:
+        pair_list = choose_camera_pairs(cameras, args.camera_neighbors, args.wide_baseline_per_camera)
     base_pair_count = int(len(pair_list))
     detail_visible_cameras: List[int] = []
     detail_pair_count = 0

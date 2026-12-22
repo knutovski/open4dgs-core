@@ -327,6 +327,7 @@ def build_estimator_command(
         "--camera-neighbors", str(neighbors),
         "--wide-baseline-per-camera", str(args.wide_baseline_per_camera),
         "--max-pairs", "0",
+        *(["--pairs", args.pairs] if args.pairs else []),
         "--roma-num-matches", str(args.roma_num_matches),
         "--roma-min-certainty", str(args.roma_min_certainty),
         "--min-flow-px", str(args.min_flow_px),
@@ -407,6 +408,8 @@ def main() -> None:
 
     # Visual estimator.
     ap.add_argument("--camera-neighbors", type=int, default=8)
+    ap.add_argument("--pairs", default=None,
+                    help="Explicit pairs by folder (camA-camB,...) instead of nearest neighbours.")
     ap.add_argument("--wide-baseline-per-camera", type=int, default=2)
     ap.add_argument("--roma-num-matches", type=int, default=6000)
     ap.add_argument("--roma-min-certainty", type=float, default=0.10)
